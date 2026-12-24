@@ -56,7 +56,12 @@ def main():
 
         if apply:
             stage_updates(apply, inputs["mods_dir"], ssh_client)
-            commit_updates()
+            commit_updates(apply, current_versions, inputs["username"], inputs["mods_dir"], ssh_client)
+            new_hashes = get_hashes(inputs["mods_dir"], ssh_client)
+            new_versions = get_current_versions(new_hashes)
+            latest_versions = get_latest_versions(new_hashes, new_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
+            print(tabulate(latest_versions, headers="keys", tablefmt="grid"))
+            print("All mod updates have been applied successfully! To verify that mods have been successfully updated, see the above post-update table.")
 
     finally:
         if ssh_client:
@@ -307,12 +312,14 @@ def get_current_versions(current_hashes):
             results.append({
                 "sha1": mod_hash,
                 "Mod Name": display_name,
+                "Current File Name": current_mod.get("filename"),
                 "Current Running Version": current_mod.get("version_number") or "Unknown"
             })
         else:
             results.append({
                 "sha1": mod_hash,
                 "Mod Name": mod_name,
+                "Current File Name": current_mod.get("filename"),
                 "Current Running Version": "Mod not found!"
             })
     return results
@@ -365,8 +372,9 @@ def get_latest_versions(current_hashes, current_versions, loader, game_version, 
 def apply_updates(current_hashes, current_versions, loader, game_version, version_type):
 
     # Check if all mods are already on the latest. If yes, skip asking for apply. Stop at the first yes in the list.
+    update_needed = False
     for item in current_versions:
-        if item.get("Already Running Latest") == "no":
+        if item.get("Already Running Latest") == "No":
             update_needed = True
             break
 
@@ -400,18 +408,37 @@ def apply_updates(current_hashes, current_versions, loader, game_version, versio
                     api_response = call_api_post(latest_version_url, payload).json()
 
                     download_info = []
-                    for mod_hash in current_hashes.values():
-                        if not mod_hash:
+                    latest_hashes = []
+
+                    for old_hash, version_info in api_response.items():
+                        files = version_info.get("files") or []
+                        if not files:
                             continue
 
-                        current_mod = api_response.get(mod_hash)
-                        if current_mod:
-                            download_url = current_mod.files[0].get("url")
-                            download_filename = current_mod.get("files").get("filename")
-                            download_info.append({
-                                "download_url": download_url,
-                                "download_filename": download_filename
-                            })
+                        primary_file = None
+                        for file_info in files:
+                            if file_info.get("primary"):
+                                primary_file = file_info
+                                break
+
+                        # Fall back to the first file if none are marked primary
+                        if primary_file is None:
+                            primary_file = files[0]
+
+                        latest_sha1 = primary_file.get("hashes").get("sha1")
+
+                        # Skip if already up to date
+                        if latest_sha1 and latest_sha1 == old_hash:
+                            continue
+
+                        if latest_sha1:
+                            latest_hashes.append(latest_sha1)
+
+                        download_info.append({
+                            "download_url": primary_file.get("url"),
+                            "download_filename": primary_file.get("filename"),
+                        })
+
                     return download_info
 
                 elif apply == "n":
@@ -424,8 +451,7 @@ def apply_updates(current_hashes, current_versions, loader, game_version, versio
                 print("Please use 'y' or 'n'")
                 pass
 
-    if update_needed:
-        return False
+    return update_needed
 
 
 def stage_updates(download_info, mods_dir, client):
@@ -437,10 +463,92 @@ def stage_updates(download_info, mods_dir, client):
     if create_staging_dir.rc != 0:
         sys.exit(f"ERROR: Exit Code {create_staging_dir.rc}: {create_staging_dir.stderr}")
     print(f"Directory {staging_dir} created.")
-    # TODO: Logic for curling the Modrinth API with a dest file to download the latest version into staging
 
-def commit_updates():
+    for mod in download_info:
+        curl = run_command(client, f"curl -fSL -o {staging_dir}/{mod['download_filename']} {mod['download_url']}")
+        if curl.rc != 0:
+            sys.exit(f"ERROR: Exit Code {curl.rc}: {curl.stderr}")
+        print(f"File {mod['download_filename']} downloaded successfully")
 
+
+def commit_updates(updated_files, current_versions, username,  mods_dir, client):
+
+    new_filenames = []
+    old_filenames = []
+
+    # Find which files should be removed
+    for mod in current_versions:
+        if mod.get("Already Running Latest") == "No":
+            old_filenames.append(mod["Current File Name"])
+
+    # Build a list of the new mod files
+    for file in updated_files:
+        new_filenames.append(file["download_filename"])
+
+    mods_dir = str(mods_dir)
+    staging_dir = f"{mods_dir}/staging"
+
+    while True:
+        try:
+            apply = input(
+                f"Would you like the following new mod files to be applied?\n\n{new_filenames}\n\nNote: This will require stopping your LGSM server. Entering 'y' will automatically stop the server, copy new files, and start the server (y/n): "
+            ).lower().strip().replace("[", "").replace("]", "")
+
+            if apply == "y":
+                # Try using the mcserver command at the expected directory
+                lgsm_path = f"/home/{username}/mcserver"
+                while True:
+                    sftp = client.open_sftp()
+                    try:
+                        sftp.stat(lgsm_path)
+                        break
+                    # If the mcserver command isn't where we expect, prompt the user for the correct path until correct
+                    except OSError:
+                        lgsm_path = input(f"ERROR: mcserver command not found at {lgsm_path}. Please specify the path of the mcserver command: ")
+                        continue
+                    finally:
+                        sftp.close()
+
+                # Stop the server before changing out mods
+                lgsm_stop = run_command(client, f"{lgsm_path} stop")
+                if lgsm_stop.rc != 0:
+                    sys.exit(f"ERROR: LGSM failed to stop. Exit Code {lgsm_stop.rc}: {lgsm_stop.stderr}")
+                print(f"Server successfully stopped")
+
+                # Remove old mods
+                for file in old_filenames:
+                    remove_old = run_command(client, f"rm -f {mods_dir}/{file}")
+                    if remove_old.rc != 0:
+                        sys.exit(f"ERROR: Failed to remove {mods_dir}/{file}. Exit Code {remove_old.rc}: {remove_old.stderr}")
+                    print(f"File {file} successfully removed")
+
+                # Move new mods into the mods directory
+                for file in new_filenames:
+                    move_new = run_command(client, f"mv {staging_dir}/{file} {mods_dir}/{file}")
+                    if move_new.rc != 0:
+                        sys.exit(f"ERROR: Failed to move {staging_dir}/{file}. Exit Code {move_new.rc}: {move_new.stderr}")
+                    print(f"File {file} successfully moved into {mods_dir}")
+
+                # Cleanup the staging dir
+                cleanup = run_command(client, f"rm -rf {staging_dir}")
+                if cleanup != 0:
+                    sys.exit(f"ERROR: Failed to delete {staging_dir}. Exit Code {cleanup.rc}: {cleanup.stderr}")
+                print(f"{staging_dir} successfully removed")
+
+                # Start the server after moving mods
+                lgsm_start = run_command(client, f"{lgsm_path} start")
+                if lgsm_start.rc != 0:
+                    sys.exit(f"ERROR: LGSM failed to start. Exit Code {lgsm_start.rc}: {lgsm_start.stderr}")
+                print(f"Server successfully started")
+
+            elif apply == "n":
+                print(f"Updates will not be applied. Newly downloaded mods will remain in {staging_dir} and can be manually applied.")
+                break
+            else:
+                raise ValueError
+        except ValueError:
+            print("Please use 'y' or 'n'")
+            pass
 
 
 if __name__ == "__main__":
