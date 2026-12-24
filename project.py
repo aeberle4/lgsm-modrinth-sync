@@ -312,14 +312,14 @@ def get_current_versions(current_hashes):
             results.append({
                 "sha1": mod_hash,
                 "Mod Name": display_name,
-                "Current File Name": current_mod.get("filename"),
+                "Current File Name": current_mod.get("files")[0]["filename"],
                 "Current Running Version": current_mod.get("version_number") or "Unknown"
             })
         else:
             results.append({
                 "sha1": mod_hash,
                 "Mod Name": mod_name,
-                "Current File Name": current_mod.get("filename"),
+                "Current File Name": current_mod.get("files")[0]["filename"],
                 "Current Running Version": "Mod not found!"
             })
     return results
@@ -451,6 +451,9 @@ def apply_updates(current_hashes, current_versions, loader, game_version, versio
                 print("Please use 'y' or 'n'")
                 pass
 
+    else:
+        print("All mods already up to date. No action needed.")
+
     return update_needed
 
 
@@ -478,7 +481,7 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
 
     # Find which files should be removed
     for mod in current_versions:
-        if mod.get("Already Running Latest") == "No":
+        if mod["Already Running Latest"] == "No":
             old_filenames.append(mod["Current File Name"])
 
     # Build a list of the new mod files
@@ -509,7 +512,7 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
                     finally:
                         sftp.close()
 
-                # Stop the server before changing out mods
+                #Stop the server before changing out mods
                 lgsm_stop = run_command(client, f"{lgsm_path} stop")
                 if lgsm_stop.rc != 0:
                     sys.exit(f"ERROR: LGSM failed to stop. Exit Code {lgsm_stop.rc}: {lgsm_stop.stderr}")
@@ -531,7 +534,7 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
 
                 # Cleanup the staging dir
                 cleanup = run_command(client, f"rm -rf {staging_dir}")
-                if cleanup != 0:
+                if cleanup.rc != 0:
                     sys.exit(f"ERROR: Failed to delete {staging_dir}. Exit Code {cleanup.rc}: {cleanup.stderr}")
                 print(f"{staging_dir} successfully removed")
 
@@ -540,6 +543,8 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
                 if lgsm_start.rc != 0:
                     sys.exit(f"ERROR: LGSM failed to start. Exit Code {lgsm_start.rc}: {lgsm_start.stderr}")
                 print(f"Server successfully started")
+
+                break
 
             elif apply == "n":
                 print(f"Updates will not be applied. Newly downloaded mods will remain in {staging_dir} and can be manually applied.")
