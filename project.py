@@ -12,10 +12,16 @@ from dataclasses import dataclass
 from tabulate import tabulate
 
 
-version = "0.1.0"
+version = "0.1.1"
 headers = {
         "User-Agent": f"aeberle4/lgsm-mod-sync:{version} (aeberle.dev@proton.me)"
     }
+
+# Modrinth API endpoints for bulk hash requests
+base_url = "https://api.modrinth.com/v2"
+current_version_url = f"{base_url}/version_files"
+project_url = f"{base_url}/projects"
+latest_version_url = f"{base_url}/version_files/update"
 
 
 @dataclass
@@ -28,9 +34,14 @@ class CommandResult:
 def main():
 
     try:
+        # Set SSH client variables for future tasks
         ssh_client = paramiko.SSHClient()
         ssh_client.set_missing_host_key_policy(paramiko.WarningPolicy)
+
+        # Welcome the user with Tux, fitting for a LINUX game server manager script
         print(cowsay.get_output_string("tux", f"Welcome to LGSM Mod Sync {version}!\nPlease follow the below prompts to begin checking for updates."))
+
+        # Gather needed information from the user
         inputs = get_inputs()
         if inputs.get("auth_method") == "key":
             key_auth(
@@ -47,22 +58,32 @@ def main():
                 client=ssh_client
             )
 
+        # Get current mod file hashes, use that to check the current version, and use it to check for a latest version
         current_hashes = get_hashes(inputs["mods_dir"], ssh_client) # TODO: May remove this and put it directly in the check_updates() function
         current_versions = get_current_versions(current_hashes)
         latest_versions = get_latest_versions(current_hashes, current_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
+
         print(f"Mods found! Listed below are the current file names and versions found on {inputs["server"]} combined with the latest available version")
         print(tabulate(latest_versions, headers="keys", tablefmt="grid"))
+
+        # Prompt the user for if they want to actually update mods
         apply = apply_updates(current_hashes, current_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
 
         if apply:
+            # Stage mods on the server without applying
             stage_updates(apply, inputs["mods_dir"], ssh_client)
+
+            # Apply the updates if the user requests to
             commit_updates(apply, current_versions, inputs["username"], inputs["mods_dir"], ssh_client)
+
+            # If updates were applied, verify that the new file hashes are the latest and print a table with results
             new_hashes = get_hashes(inputs["mods_dir"], ssh_client)
             new_versions = get_current_versions(new_hashes)
             latest_versions = get_latest_versions(new_hashes, new_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
             print(tabulate(latest_versions, headers="keys", tablefmt="grid"))
             print("All mod updates have been applied successfully! To verify that mods have been successfully updated, see the above post-update table.")
 
+    # Ensure that the SSH session is always closed whether successful or not
     finally:
         if ssh_client:
             ssh_client.close()
@@ -89,13 +110,16 @@ def get_inputs():
     # Gather Minecraft and server specific information
     mods_dir = Path(input(f"What is the full path to the mods directory on the remote host(i.e. '/home/{username}/serverfiles/mods')? "))
     game_version = input("What version of Minecraft is the server running (i.e. 26.4.1, 26.3, 1.21.11) ").strip()
+
     while True:
         loader = input("What mod loader does the server use? ").lower().strip()
         if loader not in ["neoforge", "fabric", "forge", "quilt"]:
             print("Supported loaders are 'neoforge, fabric, forge, or quilt'")
             continue
         break
+
     while True:
+        # Ask the user if they would like to search for alpha and beta mods or just stable releases
         version_type = input("Would you like to find the latest mod version including alpha and beta versions (accepted input, 'all' or 'release'? ").strip().lower()
         if version_type not in ["all", "release"]:
             print("Invalid input")
@@ -120,6 +144,13 @@ def get_inputs():
         "loader": loader,
         "version_type": version_type
     }
+
+
+def validate_ssh(client):
+    validate_ssh = run_command(client, "whoami")
+    if validate_ssh.rc != 0:
+        sys.exit(f"ERROR: Unable to execute commands on the remote host. Exit Code {validate_ssh.rc}: {validate_ssh.stderr}")
+    return f"Executing as user {validate_ssh.stdout}."
 
 
 def key_auth(server, ssh_port, username, client):
@@ -180,10 +211,7 @@ def key_auth(server, ssh_port, username, client):
             sys.exit(f"An SSH exception occured: {e}. See above trace for details.")
 
     # Verify a command can run and return user who connected
-    validate_ssh = run_command(client, "whoami")
-    if validate_ssh.rc != 0:
-        sys.exit(f"ERROR: Exit Code {validate_ssh.rc}: {validate_ssh.stderr}")
-    print(f"Executing as user {validate_ssh.stdout}.")
+    print(validate_ssh(client))
 
 
 def password_auth(server, ssh_port, username, client, banner_timeout=30, timeout=60):
@@ -218,10 +246,7 @@ def password_auth(server, ssh_port, username, client, banner_timeout=30, timeout
         sys.exit(f"An unknown error occured. See the above trace for details. {e}")
 
     # Verify a command can run and return user who connected
-    validate_ssh = run_command(client, "whoami")
-    if validate_ssh.rc != 0:
-        sys.exit(f"ERROR: Exit Code {validate_ssh.rc}: {validate_ssh.stderr}")
-    print(f"Executing as user {validate_ssh.stdout}.")
+    print(validate_ssh(client))
 
 
 def get_hashes(mods_dir, client):
@@ -232,6 +257,9 @@ def get_hashes(mods_dir, client):
     mod_hashes = {}
     mods_dir = str(mods_dir)
     try:
+        # Get the sha1 hash of each file in the mods dir.
+        # Hash in 64kb chunks to prevent large files in memory.
+        # If the file can't be hashed, print an error and do the rest.
         for mod in sftp.listdir(str(mods_dir)):
             if re.match(r".+\.jar$", mod, re.IGNORECASE):
                 sha1 = hashlib.sha1()
@@ -241,6 +269,7 @@ def get_hashes(mods_dir, client):
                         while chunk := file.read(65536):
                             sha1.update(chunk)
                 except IOError:
+                    print(f"File {mod} was unable to be hashed, skipping.")
                     continue
                 mod_hashes[mod] = sha1.hexdigest()
     finally:
@@ -263,11 +292,6 @@ def call_api_get(url, params):
     return requests.get(url, params=params, headers=headers)
 
 def get_current_versions(current_hashes):
-
-    # Modrinth API endpoint for bulk hash requests
-    base_url = "https://api.modrinth.com/v2"
-    current_version_url = f"{base_url}/version_files"
-    project_url = f"{base_url}/projects"
 
     hashes = []
     results = []
@@ -327,9 +351,6 @@ def get_current_versions(current_hashes):
 
 def get_latest_versions(current_hashes, current_versions, loader, game_version, version_type):
 
-    # Use the currently loaded hash to find the latest version of the mod
-    base_url = "https://api.modrinth.com/v2"
-    latest_version_url = f"{base_url}/version_files/update"
     hashes = []
 
     # Bulk check versions for the current files and store the versions in a dict
