@@ -1,0 +1,42 @@
+{
+  "name": "Python 3.15.3",
+  "image": "python:3.15.3-slim-trixie",
+    "mounts": [
+    "source=${localEnv:HOME}/.ssh,target=${localEnv:HOME}/.ssh,type=bind,readonly"
+  ],
+  "features": {
+    "ghcr.io/devcontainers/features/git:1": {},
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "installZsh": false,
+      "configureZshAsDefaultShell": false,
+      "username": "${localEnv:USER}",
+      "userUid": "automatic",
+      "userGid": "automatic"
+    }
+  },
+  "remoteUser": "${localEnv:USER}",
+  "postCreateCommand": "pip install -r requirements.txt",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python3",
+        "python.analysis.extraPaths": [
+          "${localEnv:HOME}/.local/lib/python3.15/site-packages"
+        ]
+      },
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy",
+        "ms-python.vscode-python-envs",
+        "eamodio.gitlens",
+        "usernamehw.errorlens",
+        "aaron-bond.better-comments",
+        "oderwat.indent-rainbow",
+        "DavidAnson.vscode-markdownlint",
+        "mechatroner.rainbow-csv",
+        "wholroyd.jinja"
+      ]
+    }
+  }
+}
