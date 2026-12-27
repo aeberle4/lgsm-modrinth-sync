@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from tabulate import tabulate
 
 
+# App version and headers required by the Modrinth API
 version = "0.1.1"
 headers = {
         "User-Agent": f"aeberle4/lgsm-mod-sync:{version} (aeberle.dev@proton.me)"
@@ -43,23 +44,16 @@ def main():
 
         # Gather needed information from the user
         inputs = get_inputs()
+
+        # If the user wants to use key auth, call the ssh key function
+        # If the user wants to use password auth, call the password function
         if inputs.get("auth_method") == "key":
-            key_auth(
-                server=inputs["server"],
-                ssh_port=inputs["ssh_port"],
-                username=inputs["username"],
-                client=ssh_client
-            )
+            key_auth(server=inputs["server"], ssh_port=inputs["ssh_port"], username=inputs["username"], client=ssh_client)
         if inputs.get("auth_method") == "password":
-            password_auth(
-                server=inputs["server"],
-                ssh_port=inputs["ssh_port"],
-                username=inputs["username"],
-                client=ssh_client
-            )
+            password_auth(server=inputs["server"], ssh_port=inputs["ssh_port"], username=inputs["username"], client=ssh_client)
 
         # Get current mod file hashes, use that to check the current version, and use it to check for a latest version
-        current_hashes = get_hashes(inputs["mods_dir"], ssh_client) # TODO: May remove this and put it directly in the check_updates() function
+        current_hashes = get_hashes(inputs["mods_dir"], ssh_client)
         current_versions = get_current_versions(current_hashes)
         latest_versions = get_latest_versions(current_hashes, current_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
 
@@ -277,6 +271,7 @@ def get_hashes(mods_dir, client):
 
     return mod_hashes
 
+
 def call_api_post(url, payload):
 
     if not isinstance(payload, dict):
@@ -284,12 +279,14 @@ def call_api_post(url, payload):
 
     return requests.post(url, json=payload, headers=headers)
 
+
 def call_api_get(url, params):
 
     if not isinstance(params, dict):
         raise TypeError(f"Expected a dictionary, got {type(params).__name__}")
 
     return requests.get(url, params=params, headers=headers)
+
 
 def get_current_versions(current_hashes):
 
