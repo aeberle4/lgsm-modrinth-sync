@@ -3,3 +3,4 @@ requests==2.34.2
 paramiko==5.1.0
 cowsay==6.1
 tabulate==0.10.0
+pytest==9.2.0

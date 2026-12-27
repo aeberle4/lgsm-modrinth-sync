@@ -7,6 +7,7 @@ import cowsay
 import re
 import hashlib
 import json
+import shlex
 from getpass import getpass
 from pathlib import Path
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from tabulate import tabulate
 
 
 # App version and headers required by the Modrinth API
-version = "0.1.1"
+version = "0.2.0"
 headers = {
         "User-Agent": f"aeberle4/lgsm-mod-sync:{version} (aeberle.dev@proton.me)"
     }
@@ -70,14 +71,14 @@ def main():
             stage_updates(apply, inputs["mods_dir"], ssh_client)
 
             # Apply the updates if the user requests to
-            commit_updates(apply, current_versions, inputs["username"], inputs["mods_dir"], ssh_client)
+            if commit_updates(apply, current_versions, inputs["username"], inputs["mods_dir"], ssh_client):
 
-            # If updates were applied, verify that the new file hashes are the latest and print a table with results
-            new_hashes = get_hashes(inputs["mods_dir"], ssh_client)
-            new_versions = get_current_versions(new_hashes)
-            latest_versions = get_latest_versions(new_hashes, new_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
-            print(tabulate(latest_versions, headers="keys", tablefmt="grid"))
-            print("All mod updates have been applied successfully! To verify that mods have been successfully updated, see the above post-update table.")
+                # If updates were applied, verify that the new file hashes are the latest and print a table with results
+                new_hashes = get_hashes(inputs["mods_dir"], ssh_client)
+                new_versions = get_current_versions(new_hashes)
+                latest_versions = get_latest_versions(new_hashes, new_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
+                print(tabulate(latest_versions, headers="keys", tablefmt="grid"))
+                print("All mod updates have been applied successfully! To verify that mods have been successfully updated, see the above post-update table.")
 
     # Ensure that the SSH session is always closed whether successful or not
     finally:
@@ -328,26 +329,20 @@ def get_current_versions(current_hashes):
         if not mod_hash:
             continue
 
-        try:
-            current_mod = api_response.get(mod_hash)
-            if current_mod:
-                project_id = current_mod.get("project_id")
-                display_name = project_names.get(project_id) or mod_name
-                results.append({
-                    "sha1": mod_hash,
-                    "Mod Name": display_name,
-                    "Current File Name": current_mod.get("files")[0]["filename"],
-                    "Current Running Version": current_mod.get("version_number") or "Unknown"
-                })
-            else:
-                results.append({
-                    "sha1": mod_hash,
-                    "Mod Name": mod_name,
-                    "Current File Name": current_mod.get("files")[0]["filename"],
-                    "Current Running Version": "Mod not found!"
-                })
-        except TypeError, AttributeError:
-            print("A mod hash was unable to be found via Modrinth. Be sure to check the table for mods that were not located. This mod may have been sourced from another mod platform.")
+        current_mod = api_response.get(mod_hash)
+        if current_mod:
+            display_name = project_names.get(current_mod.get("project_id")) or mod_name
+            running = current_mod.get("version_number") or "Unknown"
+        else:
+            display_name = mod_name
+            running = "Mod not found!"
+
+        results.append({
+            "sha1": mod_hash,
+            "Mod Name": display_name,
+            "Current File Name": mod_name,
+            "Current Running Version": running,
+        })
     return results
 
 
@@ -457,9 +452,17 @@ def apply_updates(current_hashes, current_versions, loader, game_version, versio
                         if latest_sha1:
                             latest_hashes.append(latest_sha1)
 
+                        # Find the local file that has this hash
+                        old_filename = None
+                        for name, file_hash in current_hashes.items():
+                            if file_hash == old_hash:
+                                old_filename = name
+                                break
+
                         download_info.append({
                             "download_url": primary_file.get("url"),
                             "download_filename": primary_file.get("filename"),
+                            "old_filename": old_filename,
                         })
 
                     return download_info
@@ -491,7 +494,7 @@ def stage_updates(download_info, mods_dir, client):
     print(f"Directory {staging_dir} created.")
 
     for mod in download_info:
-        curl = run_command(client, f"curl -fSL -o {staging_dir}/{mod['download_filename']} {mod['download_url']}")
+        curl = run_command(client, shlex.join(["curl", "-fSL", "-o", f"{staging_dir}/{mod['download_filename']}", mod["download_url"]]))
         if curl.rc != 0:
             sys.exit(f"ERROR: Exit Code {curl.rc}: {curl.stderr}")
         print(f"File {mod['download_filename']} downloaded successfully")
@@ -500,12 +503,6 @@ def stage_updates(download_info, mods_dir, client):
 def commit_updates(updated_files, current_versions, username,  mods_dir, client):
 
     new_filenames = []
-    old_filenames = []
-
-    # Find which files should be removed
-    for mod in current_versions:
-        if mod["Already Running Latest"] == "No":
-            old_filenames.append(mod["Current File Name"])
 
     # Build a list of the new mod files
     for file in updated_files:
@@ -542,21 +539,18 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
                     sys.exit(f"ERROR: LGSM failed to stop. Exit Code {lgsm_stop.rc}: {lgsm_stop.stderr}")
                 print(f"Server successfully stopped")
 
-                # Remove old mods
-                for file in old_filenames:
-                    print("Removing old versions of dowloaded mods.")
-                    remove_old = run_command(client, f"rm -f {mods_dir}/{file}")
-                    if remove_old.rc != 0:
-                        sys.exit(f"ERROR: Failed to remove {mods_dir}/{file}. Exit Code {remove_old.rc}: {remove_old.stderr}")
-                    print(f"File {file} successfully removed")
+                # Remove old mods and put new mods in their place
+                for file in updated_files:
+                    new, old = file["download_filename"], file["old_filename"]
 
-                # Move new mods into the mods directory
-                for file in new_filenames:
-                    print("Moving new mods to the proper directory")
-                    move_new = run_command(client, f"mv {staging_dir}/{file} {mods_dir}/{file}")
-                    if move_new.rc != 0:
-                        sys.exit(f"ERROR: Failed to move {staging_dir}/{file}. Exit Code {move_new.rc}: {move_new.stderr}")
-                    print(f"File {file} successfully moved into {mods_dir}")
+                    move = run_command(client, shlex.join(["mv", f"{staging_dir}/{new}", f"{mods_dir}/{new}"]))
+                    if move.rc != 0:
+                        sys.exit(f"ERROR: Failed to move {new}: {move.stderr}")
+
+                    if old and old != new:
+                        remove = run_command(client, shlex.join(["rm", "-f", f"{mods_dir}/{old}"]))
+                        if remove.rc != 0:
+                            sys.exit(f"ERROR: Failed to remove {old}: {remove.stderr}")
 
                 # Cleanup the staging dir
                 print("Removing staging directory")
@@ -571,12 +565,11 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
                 if lgsm_start.rc != 0:
                     sys.exit(f"ERROR: LGSM failed to start. Exit Code {lgsm_start.rc}: {lgsm_start.stderr}")
                 print(f"Server successfully started")
-
-                break
+                return True
 
             elif apply == "n":
                 print(f"Updates will not be applied. Newly downloaded mods will remain in {staging_dir} and can be manually applied.")
-                break
+                return False
             else:
                 raise ValueError
         except ValueError:
