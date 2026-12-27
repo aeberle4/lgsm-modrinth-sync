@@ -7,6 +7,7 @@ import cowsay
 import re
 import hashlib
 import json
+from getpass import getpass
 from pathlib import Path
 from dataclasses import dataclass
 from tabulate import tabulate
@@ -53,6 +54,7 @@ def main():
             password_auth(server=inputs["server"], ssh_port=inputs["ssh_port"], username=inputs["username"], client=ssh_client)
 
         # Get current mod file hashes, use that to check the current version, and use it to check for a latest version
+        print("Gathering mod hashes. Note this may take a while depending on how many mods are present.")
         current_hashes = get_hashes(inputs["mods_dir"], ssh_client)
         current_versions = get_current_versions(current_hashes)
         latest_versions = get_latest_versions(current_hashes, current_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
@@ -166,7 +168,7 @@ def key_auth(server, ssh_port, username, client):
         try:
             protected = input("Does this key have passphrase protection (y/n)? ").strip().lower()
             if protected == "y":
-                key_pass = input("What is the passphrase for the SSH key? ").strip()
+                key_pass = getpass("What is the passphrase for the SSH key? ").strip()
                 client.connect(
                     hostname=server,
                     port=ssh_port,
@@ -197,7 +199,7 @@ def key_auth(server, ssh_port, username, client):
 
         # Catch paramiko exceptions and provide user-friendly messages
         except paramiko.ssh_exception.AuthenticationException:
-            sys.exit(f"SSH authentication failed. Ensure that keys exist on both this host and {server}.")
+            sys.exit(f"SSH authentication failed. Ensure that keys exist on both this host and {server}. Or if the key is passphrase protected, ensure that is passed into the script.")
         except paramiko.ssh_exception.NoValidConnectionsError:
             sys.exit(f"Connection failed to {server}. The server {server} may be incorrect or unable to resolve.")
         except paramiko.ssh_exception.SSHException as e:
@@ -212,7 +214,7 @@ def password_auth(server, ssh_port, username, client, banner_timeout=30, timeout
 
     # Get the password from the user and ensure it was passed
     while True:
-        ssh_password = input(f"What is the password that should be used for SSH authentication for {username}? ").strip()
+        ssh_password = getpass(f"What is the password that should be used for SSH authentication for {username}? ").strip()
         if ssh_password:
             break
         else:
@@ -326,23 +328,26 @@ def get_current_versions(current_hashes):
         if not mod_hash:
             continue
 
-        current_mod = api_response.get(mod_hash)
-        if current_mod:
-            project_id = current_mod.get("project_id")
-            display_name = project_names.get(project_id) or mod_name
-            results.append({
-                "sha1": mod_hash,
-                "Mod Name": display_name,
-                "Current File Name": current_mod.get("files")[0]["filename"],
-                "Current Running Version": current_mod.get("version_number") or "Unknown"
-            })
-        else:
-            results.append({
-                "sha1": mod_hash,
-                "Mod Name": mod_name,
-                "Current File Name": current_mod.get("files")[0]["filename"],
-                "Current Running Version": "Mod not found!"
-            })
+        try:
+            current_mod = api_response.get(mod_hash)
+            if current_mod:
+                project_id = current_mod.get("project_id")
+                display_name = project_names.get(project_id) or mod_name
+                results.append({
+                    "sha1": mod_hash,
+                    "Mod Name": display_name,
+                    "Current File Name": current_mod.get("files")[0]["filename"],
+                    "Current Running Version": current_mod.get("version_number") or "Unknown"
+                })
+            else:
+                results.append({
+                    "sha1": mod_hash,
+                    "Mod Name": mod_name,
+                    "Current File Name": current_mod.get("files")[0]["filename"],
+                    "Current Running Version": "Mod not found!"
+                })
+        except TypeError, AttributeError:
+            print("A mod hash was unable to be found via Modrinth. Be sure to check the table for mods that were not located. This mod may have been sourced from another mod platform.")
     return results
 
 
@@ -531,6 +536,7 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
                         sftp.close()
 
                 #Stop the server before changing out mods
+                print(f"Running {lgsm_path} stop")
                 lgsm_stop = run_command(client, f"{lgsm_path} stop")
                 if lgsm_stop.rc != 0:
                     sys.exit(f"ERROR: LGSM failed to stop. Exit Code {lgsm_stop.rc}: {lgsm_stop.stderr}")
@@ -538,6 +544,7 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
 
                 # Remove old mods
                 for file in old_filenames:
+                    print("Removing old versions of dowloaded mods.")
                     remove_old = run_command(client, f"rm -f {mods_dir}/{file}")
                     if remove_old.rc != 0:
                         sys.exit(f"ERROR: Failed to remove {mods_dir}/{file}. Exit Code {remove_old.rc}: {remove_old.stderr}")
@@ -545,18 +552,21 @@ def commit_updates(updated_files, current_versions, username,  mods_dir, client)
 
                 # Move new mods into the mods directory
                 for file in new_filenames:
+                    print("Moving new mods to the proper directory")
                     move_new = run_command(client, f"mv {staging_dir}/{file} {mods_dir}/{file}")
                     if move_new.rc != 0:
                         sys.exit(f"ERROR: Failed to move {staging_dir}/{file}. Exit Code {move_new.rc}: {move_new.stderr}")
                     print(f"File {file} successfully moved into {mods_dir}")
 
                 # Cleanup the staging dir
+                print("Removing staging directory")
                 cleanup = run_command(client, f"rm -rf {staging_dir}")
                 if cleanup.rc != 0:
                     sys.exit(f"ERROR: Failed to delete {staging_dir}. Exit Code {cleanup.rc}: {cleanup.stderr}")
                 print(f"{staging_dir} successfully removed")
 
                 # Start the server after moving mods
+                print(f"Running {lgsm_path} start")
                 lgsm_start = run_command(client, f"{lgsm_path} start")
                 if lgsm_start.rc != 0:
                     sys.exit(f"ERROR: LGSM failed to start. Exit Code {lgsm_start.rc}: {lgsm_start.stderr}")
