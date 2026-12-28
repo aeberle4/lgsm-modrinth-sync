@@ -1,5 +1,5 @@
 name: Question or help
-description: Ask about setup or usage, or anything else
+description: Ask about setup or usage, or anything else. This can include documentation updates.
 title: "[Question]: "
 labels: [question]
 body:
