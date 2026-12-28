@@ -1,0 +1,21 @@
+name: Question or help
+description: Ask about setup or usage, or anything else
+title: "[Question]: "
+labels: [question]
+body:
+  - type: checkboxes
+    attributes:
+      label: Before submitting
+      options:
+        - label: I read the README
+          required: true
+        - label: I removed passwords, keys and server addresses
+          required: true
+  - type: textarea
+    attributes:
+      label: What do you need help with?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What have you tried?
