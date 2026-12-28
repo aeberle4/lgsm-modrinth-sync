@@ -1,0 +1,15 @@
+{
+  "recommendations": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy",
+        "ms-python.vscode-python-envs",
+        "eamodio.gitlens",
+        "usernamehw.errorlens",
+        "aaron-bond.better-comments",
+        "oderwat.indent-rainbow",
+        "DavidAnson.vscode-markdownlint",
+        "mechatroner.rainbow-csv",
+        "tamasfe.even-better-toml"
+      ]
+}

@@ -15,7 +15,7 @@ from tabulate import tabulate
 
 
 # App version and headers required by the Modrinth API
-version = "0.2.0"
+version = "0.1.0"
 headers = {
         "User-Agent": f"aeberle4/lgsm-mod-sync:{version} (aeberle.dev@proton.me)"
     }
@@ -39,7 +39,8 @@ def main():
     try:
         # Set SSH client variables for future tasks
         ssh_client = paramiko.SSHClient()
-        ssh_client.set_missing_host_key_policy(paramiko.WarningPolicy)
+        ssh_client.load_system_host_keys()
+        ssh_client.set_missing_host_key_policy(paramiko.RejectPolicy)
 
         # Welcome the user with Tux, fitting for a LINUX game server manager script
         print(cowsay.get_output_string("tux", f"Welcome to LGSM Mod Sync {version}!\nPlease follow the below prompts to begin checking for updates."))
@@ -60,7 +61,7 @@ def main():
         current_versions = get_current_versions(current_hashes)
         latest_versions = get_latest_versions(current_hashes, current_versions, inputs["loader"], inputs["game_version"], inputs["version_type"])
 
-        print(f"Mods found! Listed below are the current file names and versions found on {inputs["server"]} combined with the latest available version")
+        print(f"Mods found! Listed below are the current file names and versions found on {inputs['server']} combined with the latest available version")
         print(tabulate(latest_versions, headers="keys", tablefmt="grid"))
 
         # Prompt the user for if they want to actually update mods

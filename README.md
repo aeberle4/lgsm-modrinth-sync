@@ -1,23 +1,83 @@
 # LGSM Modrinth Sync
 
-Checks for updates to mods found on [Modrinth](https://modrinth.com/) for a [Linux Game Server Manager (LinuxGSM)](https://github.com/GameServerManagers/LinuxGSM) Minecraft server and optionally updates them. This can also be used with any system that has a mods directory on the host and has mods hosted on [Modrinth](https://modrinth.com/).
+A simple Python script that takes the manual work of checking for mod updates away from server admins. Checks for updates to mods found on [Modrinth](https://modrinth.com/) for a [Linux Game Server Manager (LinuxGSM)](https://github.com/GameServerManagers/LinuxGSM) Minecraft server and optionally updates them automatically. This can also be used with any system that has a mods directory on the host and has mods hosted on [Modrinth](https://modrinth.com/).
 
-## [Video Demo: https://youtu.be/wWyd1CclpSg](https://youtu.be/wWyd1CclpSg)
+## Features
 
-## Description
+- Connects to the game server remotely, so no install required on the game server itself
+- Can check mods sources from other locations, as long as they are also hosted on [Modrinth](https://modrinth.com/)
+- Optional flag to automatically apply new mods and restart the server to apply
 
-This is my final project, aeberle4/lgsm-modrinth-sync. This project is ran by running `python project.py`. The `project.py` file contains the logic to SSH into a remote game server, check the SHA1 hashes of the loaded files, and use those hashes to check the currently loaded and latest versions of the mods loaded corresponding to the version of Minecraft specified by the user. This script also has the ability to automatically download the latest versions of mods and apply them to the server automatically if requested by the user. The file `test_project.py` also contains code to test each function in `project.py` utilizing Pytest.
+## Requirements
 
-The code for this script is hosted on a local GitLab instance which is mirrored up to GitHub. I plan to open this script to the OSS community after submitting this project. For testing and executing this code, I am using python 3.15.3 within a dev container (to not collide with Ubuntu shipped Python3.14.4) ran on an Ubuntu 26.04.1 LTS Virtual Machine using Docker. LGSM strictly requires curl, so if not using LGSM, the remote server requires curl to be installed for this script to function properly. If curl is not installed, the script can still execute but it will be unable to automatically stage and apply updated mods.
+- Machine with Python 3.12 or newer
+- [LGSM](https://github.com/GameServerManagers/LinuxGSM) Minecraft server. If not using [LGSM](https://github.com/GameServerManagers/LinuxGSM), the auto application of new mods will fail
+- SSH access to the game server and `curl` installed on the remote server
+- Mods available on [Modrinth](https://modrinth.com/) (other mods are listed, but not updated)
 
-This script executes in stages. The first stage will prompt the user for information required to run the script. These inputs are gathered by the `get_inputs()` function. These inputs include things like the IP / FQDN of the game server, SSH port, server user, path to mods directory, game version, etc. The script also supports either SSH key or password authentication, depending on what the server supports and what the user supplies.
+## Installation
 
-In the next stage, the script will utilize the user supplied values to SSH to the remote machine, get the SHA1 hash of the currently loaded mods, and query the Modrinth API to gather the current version and latest version of the mod based on the currently loaded files SHA1 hash. It will then print a table for the user showing all of the found mods, the current version, and latest version if applicable. It will also print 'N/A' for any mods not found on Modrinth. This stage also contains error handling logic so that if a value was incorrectly passed or a mod was not found, it handles those errors gracefully.
+Running from source
 
-After the table is presented, the user will be asked if they would like mods automatically staged for update. If they choose yes, the script will pull the latest mod files and place them in a staging directory. Then if the user chooses to apply the updates, the script will stop the server, remove the old mod files, place the updated mod versions in the proper directory, and start the server.
+```bash
+git clone https://github.com/aeberle4/lgsm-modrinth-sync.git
+cd lgsm-modrinth-sync
+python -m venv .venv
+source .venv/bin/activate
+pip install .
+```
 
-I originally wanted to use CurseForge for the API endpoint or allow the user a choice between Modrinth or CurseForge. However, I ultimately chose to use Modrinth exclusively due to the API endpoints needed for this script to function do not require authentication and only require a 'User-Agent' header with the application name, version, and optionally contact information so they can reach out to request changes to the application rather than blocking access. CurseForge requires signing up for an API key to use any endpoints and I did not feel comfortable putting an API key in this project as I don't know yet how to properly supply secrets in Python, especially if this application is used by others. After some research into the differences between the platforms I decided that only using Modrinth would cover the majority of mods installed on servers. I may in the future implement either another project or modify this project to work with CurseForge if this project gains traction in the Open Source community and that feature is requested.
+## Usage
 
-I also opted to utilize a curl command on the remote machine to get the updated mod files rather than get the files to the local machine and copy them over using SFTP or something similar. I chose this because LGSM requires curl to be installed on the server already, so I can safely assume the server will have curl installed. This allowed the mods to be downloaded directly to the server rather than needing an extra step to copy them over and take up space on the machine running Python. That is also where the `CommandResult` dataclass comes in, so that stdout, stderr, and rc can be cleanly captured and presented to the user in the event the command fails. I also wanted to ensure that I can make this script available as a Docker image in the future, so I wanted to avoid holding any mod data on the local machine / container incase the script is being ran from a resource constrained machine. This is also why I gather the SHA1 hash in 64kb chunks. This is to avoid an entire .jar file being entirely in memory in the even that the machine running this script is resource constrained.
+To run the program
 
-I would like to say thank you to the folks at Harvard, David Malan, and everyone else who made CS50P possible and free for anyone to learn from. This course has taught me so much and helped me to gain the confidence to develop my own Python scripts and applications. As an avid home labber and DevOps Engineer, I have wanted to contribute back to the Open Source community for a long time, and this course has given me the tools and confidence to contribute back to our great community and maybe even help out some other self-hosters. Happy coding!
+```bash
+lgsm-modrinth-sync
+```
+
+### Input Prompts
+
+This program will begin with asking for inputs for details about the remote server. Below is each prompt, an example of what to enter, and descriptions for each input.
+
+| Prompt        | Example                        | Notes                                                                                                                          |
+|---------------|--------------------------------|--------------------------------------------------------------------------------------------------------------------------------|
+|Server address |minecraft01                     |The hostname or IP address of the remote server. If using hostname, this must be resolvable by the host running the program     |
+|SSH Port       |22                              |The port that SSH is set to on the remote server                                                                                |
+|Username       |minecraft                       |The username of the game server user. This user must have r/w access to the mods directory and be able to start/stop the server |
+|Mods Dir       |/home/minecraft/serverfiles/mods|The directory that mod files are located on the remote host                                                                     |
+|Game Version   |26.3                            |The version of Minecraft the server and current mods utilize                                                                    |
+|Loader         |neoforge, fabric, forge, quilt  |The mod loader utilized by the server                                                                                           |
+|Version Type   |all, release                    |The type of mods that should be searched for. Type 'all' will include alpha and beta mods, where 'release' will not             |
+|Auth Method    |password, key                   |The authentication method to use for SSH                                                                                        |
+
+The below inputs will be presented if Auth Method is entered as `password`
+
+| Prompt        |Notes                                                                                                 |
+|---------------|------------------------------------------------------------------------------------------------------|
+|SSH Password   |The password to use for the connection. This password is only saved in memory and never saved to disk.|
+
+The below inputs will be presented if Auth Method is entered as `key`
+
+| Prompt  | Example                  | Notes                                                                                                                                   |
+|---------|--------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
+|Key File |/home/username/.ssh/id_rsa|The full path to the SSH private key file to use for the connection. The remote server must have the corresponding public key authorized.|
+|Protected|y, n                      |Whether the key is passphrase protected                                                                                                  |
+|Key Pass |N/A                       |If the key is passphrase protected, enter the password used to decrypt the key                                                           |
+
+## What Actually Happens?
+
+This program executes in stages. The first stage will prompt for information about the server and how to connect. The script also supports either SSH key or password authentication, depending on what the server supports and what is supplied.
+
+In the next stage, the script will utilize the supplied values to SSH to the remote machine, get the SHA1 hash of the currently loaded mods, and query the Modrinth API to gather the current version and latest version of the mod based on the currently loaded files SHA1 hash. It will then print a table showing all of the found mods, the current version, and latest version if applicable. It will also print 'N/A' for any mods not found on Modrinth.
+
+After the table is presented, an option will be presented to have mods automatically staged for update. If yes, the program will pull the latest mod files and place them in a staging directory (**Note:** This step requires `curl` on the remote machine). Then if the user chooses to apply the updates, the script will stop the server, remove the old mod files, place the updated mod versions in the proper directory, and start the server (**Note:** This step assumes the remote server is an LGSM server and will fail if it is not).
+
+## Warnings and Limitations
+
+- If automatic updates are requested, it is recomended to backup your server and mods directory before running
+- If automatic updates are requested, the server will restart to apply new mods, so the server will have brief downtime
+- The program will reject unknown SSH keys. Ensure that an SSH session has been made to the remote machine prior to running, or manually add the server to your `known_hosts` file
+
+## Contributing
+
+Contributions are welcome and encouraged! See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
