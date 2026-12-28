@@ -1,0 +1,24 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "gitAuthor": "Renovate Bot <renovate@lgsm-modrinth-sync.invalid>",
+  "minimumReleaseAge": "14 days",
+  "packageRules": [
+    {
+      "description": "Major updates wait for approval in the dependency dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A new Python minor version also needs approval",
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["minor"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Don't automatically update the required Python version",
+      "matchDepTypes": ["requires-python"],
+      "enabled": false
+    }
+  ]
+}

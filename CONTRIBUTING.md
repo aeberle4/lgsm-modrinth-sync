@@ -73,8 +73,9 @@ The SSH directory is not mounted into the directory. If authenticating against t
 1. Fork the repository and create a branch
 2. Keep each pull request to one change or feature
 3. Add or update tests, and run `pytest`
-4. Describe what changed and why
-5. If users would notice the change, add a line under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) in `Added`, `Changed`, `Fixed` and include your username as a .md link (not required, but recomended). For example: '- Your really great change (\[@your-username\](https://github.com/your-username))'
+4. Ensure code has descriptive comments
+5. Describe what changed and why
+6. Add a line under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md) in `Added`, `Changed`, `Fixed` and include your username as a .md link (not required, but recomended). For example: '- Your really great change (\[@your-username\](https://github.com/your-username))'
 
 ## License of Contributions
 

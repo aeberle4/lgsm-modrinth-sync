@@ -1,6 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.1] - 2026-12-28
+
+- Add feature and bugfix issue tempaltes
+- Add Renovate to the project
 
 ## [0.1.0] - 2026-12-27
 

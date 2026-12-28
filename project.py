@@ -15,7 +15,7 @@ from tabulate import tabulate
 
 
 # App version and headers required by the Modrinth API
-version = "0.1.0"
+version = "0.1.1"
 headers = {
         "User-Agent": f"aeberle4/lgsm-mod-sync:{version} (aeberle.dev@proton.me)"
     }
