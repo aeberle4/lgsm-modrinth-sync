@@ -145,6 +145,9 @@ def get_inputs():
 
 
 def validate_ssh(client):
+    # Ensure a client object was supplied
+    if client is None:
+        raise TypeError("SSH client must be provided")
     validate_ssh = run_command(client, "whoami")
     if validate_ssh.rc != 0:
         sys.exit(f"ERROR: Unable to execute commands on the remote host. Exit Code {validate_ssh.rc}: {validate_ssh.stderr}")
