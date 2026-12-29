@@ -78,6 +78,16 @@ After the table is presented, an option will be presented to have mods automatic
 - If automatic updates are requested, the server will restart to apply new mods, so the server will have brief downtime
 - The program will reject unknown SSH keys. Ensure that an SSH session has been made to the remote machine prior to running, or manually add the server to your `known_hosts` file
 
+## AI Disclosure
+
+Local AI agents are sometimes used in developing code in this repository. Agents primarily perform the following functions:
+
+- Assist with understanding Python libraries and syntax. Also advises on Python best practices and assists with researching Python methodologies.
+
+- Assist with refactoring, debugging, and enhancing code. Agents do edit some files, but not without the maintainer explicitly approving any changes.
+
+Code in this repo was all developed and initially created by the maintainer without AI writing any code. AI has made small, focused changes to the code to enhance the code in this project. Any and all code written by AI agents is manually reviewed and tested by a human before being commited to the repository. AI agents do not test their own code.
+
 ## Contributing
 
 Contributions are welcome and encouraged! See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
